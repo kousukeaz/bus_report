@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>バス業務LINE報告ジェネレーター</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      margin: 14px;
+      line-height: 1.35;
+      background: #fafafa;
+      color:#111;
+    }
+    h1 { font-size: 18px; margin-bottom: 10px; }
+    h2 { font-size: 15px; margin: 8px 0; }
+    .card {
+      background: #fff;
+      border: 1px solid #ddd;
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    label { font-size: 12px; display: block; margin-top: 8px; }
+    input, select, textarea, button {
+      width: 100%;
+      font-size: 16px;
+      padding: 8px;
+      margin-top: 4px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      box-sizing: border-box;
+    }
+    textarea { min-height: 90px; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+    button { background: #0a7; color: #fff; border: none; }
+    button.sub { background: #555; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace; }
+  </style>
+</head>
+
+<body>
+<h1>🚌 バス業務 LINE報告文ジェネレーター</h1>
+
+<div class="card">
+  <h2>① 基本情報</h2>
+  <div class="grid3">
+    <div>
+      <label>日付</label>
+      <input type="date" id="date">
+    </div>
+    <div>
+      <label>バス</label>
+      <select id="bus">
+        <option value="A">バスA</option>
+        <option value="B" selected>バスB</option>
+      </select>
+    </div>
+    <div>
+      <label>天気</label>
+      <select id="weather">
+        <option value="">未入力</option>
+        <option value="晴れ">晴れ</option>
+        <option value="くもり">くもり</option>
+        <option value="雨">雨</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div>
+      <label>担当（在庫文）</label>
+      <input id="stockStaff" placeholder="担当者名を入力">
+    </div>
+    <div>
+      <label>担当（売上文）</label>
+      <input id="salesStaff" placeholder="担当者名を入力">
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>② 前日の在庫を貼り付け</h2>
+  <textarea id="prevText" class="mono"
+    placeholder="前日の在庫LINE文をそのまま貼り付け"></textarea>
+  <button class="sub" onclick="parsePrev()">在庫を読み取る</button>
+</div>
+
+<div class="card">
+  <h2>③ 今日の売上枚数</h2>
+  <div class="grid2" id="soldInputs"></div>
+</div>
+
+<div class="card">
+  <h2>④ 売上入力</h2>
+  <div class="grid3">
+    <div><label>税込売上</label><input id="salesIn" type="number" value="0"></div>
+    <div><label>現金</label><input id="cash" type="number" value="0"></div>
+    <div><label>クレカ</label><input id="credit" type="number" value="0"></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>⑤ 積み込み依頼（必要時のみ）</h2>
+  <label>@メンション（初期値あり）</label>
+  <textarea id="mentions" class="mono">
+@Tominaga
+@chaw🦋⟭⟬⁷💜
+  </textarea>
+</div>
+
+<div class="card">
+  <h2>⑥ 出力</h2>
+  <button onclick="generate()">全文生成</button>
+  <button class="sub" onclick="copyText()">コピー</button>
+  <textarea id="output" class="mono"></textarea>
+</div>
+
+<script>
+const tickets = [
+  "OCP１DAY","OCP２DAY","バスのみ1DAY","バスのみ2DAY","クルーズのみ",
+  "OCP1day（子供）","OCP2day（子供)","バスのみ 1DAY （子供)",
+  "バスのみ2DAY（子供）","クルーズのみ（子供）"
+];
+
+const loadRules = [
+  {th:20, req:20},{th:20, req:10},{th:50, req:50},{th:20, req:10},{th:10, req:10},
+  {th:10, req:10},{th:10, req:10},{th:20, req:10},{th:10, req:10},{th:10, req:10}
+];
+
+let prevInv = Array(10).fill(0);
+
+function parsePrev() {
+  const text = document.getElementById("prevText").value;
+  tickets.forEach((_,i)=>{
+    const m = text.match(new RegExp(`①|②|③|④|⑤|⑥|⑦|⑧|⑨|⑩`));
+    const r = text.match(new RegExp(`${i+1}.*?→\\s*(\\d+)`));
+    prevInv[i] = r ? Number(r[1]) : 0;
+  });
+  alert("前日在庫を読み取りました");
+}
+
+function generate() {
+  const d = new Date(document.getElementById("date").value || Date.now());
+  const wd = "日月火水木金土"[d.getDay()];
+  const mmdd = `${d.getMonth()+1}/${d.getDate()}(${wd})`;
+  const ymd = `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日(${wd})`;
+
+  const bus = document.getElementById("bus").value;
+  const staffS = document.getElementById("stockStaff").value || "（未入力）";
+  const staffR = document.getElementById("salesStaff").value || "（未入力）";
+  const weather = document.getElementById("weather").value || "（未入力）";
+
+  let out = `${mmdd}チケット在庫\nバス${bus}\n\n`;
+
+  let loadLines = [];
+  tickets.forEach((t,i)=>{
+    const sold = Number(document.getElementById("sold"+i).value||0);
+    const now = Math.max(prevInv[i]-sold,0);
+    out += `${i+1} ${t}→${now}\n`;
+    if(now <= loadRules[i].th){
+      loadLines.push(`${t}x${loadRules[i].req}`);
+    }
+  });
+
+  out += `\n担当: ${staffS}\n\n`;
+
+  const inc = Number(document.getElementById("salesIn").value||0);
+  const ex = Math.round(inc/1.1);
+
+  out += `${ymd}\nバス${bus}\n担当: ${staffR}\n天気: ${weather}\n\n`;
+  out += `売上 ${ex}円（税別）\n   ${inc}円（税込）\n\n`;
+  out += `【現金合計】${document.getElementById("cash").value}円\n`;
+  out += `【クレジット合計】${document.getElementById("credit").value}円\n`;
+
+  if(loadLines.length){
+    out += `\n${document.getElementById("mentions").value.trim()}\n\n`;
+    out += `お疲れ様です！\n下記積込みお願いいたします！\n\n`;
+    out += `【積込依頼】\nバス${bus}\n`;
+    loadLines.forEach(l=>out+=l+"\n");
+  }
+
+  document.getElementById("output").value = out;
+}
+
+function copyText() {
+  navigator.clipboard.writeText(document.getElementById("output").value);
+  alert("コピーしました");
+}
+
+(function init(){
+  const today = new Date();
+  document.getElementById("date").value = today.toISOString().slice(0,10);
+  const box = document.getElementById("soldInputs");
+  tickets.forEach((t,i)=>{
+    box.innerHTML += `<div><label>${t}</label><input id="sold${i}" type="number" value="0"></div>`;
+  });
+})();
+</script>
+</body>
+</html>
